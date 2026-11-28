@@ -25,6 +25,13 @@ sidebar to choose an individual module or integrated tracking/face/motion
 pipeline. The OCR button reads the current full output frame. Screenshots and
 processed clips are written beneath `outputs/`.
 
+The webcam source uses Streamlit's browser camera widget: click **Take a
+webcam photo** and allow camera access in the browser prompt, then process the
+captured frame. This is a one-frame capture, not continuous webcam streaming.
+The browser must support camera access and the site must be served from HTTPS
+(Render does this) or localhost. Uploaded media is selected explicitly through
+the browser's file picker. The application does not request microphone access.
+
 ## Viva cheat sheet: how the algorithms work
 
 ### Image processing
@@ -111,9 +118,11 @@ python -m venv .venv
 On Linux/macOS, substitute `.venv/bin/python` for
 `.\.venv\Scripts\python.exe`. Open the local Streamlit URL printed in the
 terminal. Choose **Synthetic Test Video** first to try the dashboard without a
-camera. The **Live Webcam** source captures a frame when the process button is
-pressed; grant the Python process access to the camera. Uploaded video
-processing is sequential and capped at 300 frames per run for responsiveness.
+camera. The **Browser Webcam** source asks for browser camera permission when
+you click **Take a webcam photo**, then sends that captured frame to the app
+server for processing. It cannot access a camera attached to the Render server
+and does not provide continuous streaming. Uploaded video processing is
+sequential and capped at 300 frames per run for responsiveness.
 
 ## Deploy on Render
 

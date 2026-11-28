@@ -203,7 +203,7 @@ st.caption("Real-time CV building blocks with a synthetic source for dependable 
 
 with st.sidebar:
     st.header("Input & pipeline")
-    source = st.selectbox("Input source", ["Synthetic Test Video", "Live Webcam",
+    source = st.selectbox("Input source", ["Synthetic Test Video", "Browser Webcam",
                                            "Upload Video", "Upload Image"])
     mode = st.selectbox(
         "Pipeline mode",
@@ -238,9 +238,18 @@ with st.sidebar:
         st.caption("Recent OCR: " + " | ".join(st.session_state.ocr_log[-4:]))
 
 upload = None
+camera_capture = None
+if source == "Browser Webcam":
+    st.info(
+        "Camera access is requested by your browser when you click **Take photo**. "
+        "The captured frame is sent to this server for analysis. This captures "
+        "one frame; continuous webcam streaming is not enabled."
+    )
+    camera_capture = st.camera_input("Take a webcam photo")
 if source in ("Upload Video", "Upload Image"):
     accepted = ["mp4", "avi", "mov"] if source == "Upload Video" else ["jpg", "jpeg", "png"]
     upload = st.file_uploader("Choose media", type=accepted)
+    st.caption("Your browser opens a file picker when you choose media; no files are accessed without your selection.")
     if source == "Upload Video":
         st.caption("Video processing is sequential and capped at 300 frames per run.")
 
@@ -264,16 +273,12 @@ if capture_action:
             output_frame, counts, metadata = run_pipeline(input_frame, mode, settings)
             rendered_frames = [output_frame]
             source_fps = 15.0
-        elif source == "Live Webcam":
-            camera = cv2.VideoCapture(0)
-            try:
-                if not camera.isOpened():
-                    raise RuntimeError("Webcam 0 could not be opened; check camera permissions or choose Synthetic Test Video.")
-                ok, input_frame = camera.read()
-                if not ok:
-                    raise RuntimeError("The webcam opened but did not provide a frame.")
-            finally:
-                camera.release()
+        elif source == "Browser Webcam":
+            if camera_capture is None:
+                raise ValueError(
+                    "Capture a webcam photo first. Your browser will ask you to allow camera access."
+                )
+            input_frame = read_uploaded_image(camera_capture)
             output_frame, counts, metadata = run_pipeline(input_frame, mode, settings)
             rendered_frames = [output_frame]
             source_fps = 1.0
