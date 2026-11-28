@@ -115,6 +115,15 @@ camera. The **Live Webcam** source captures a frame when the process button is
 pressed; grant the Python process access to the camera. Uploaded video
 processing is sequential and capped at 300 frames per run for responsiveness.
 
+## Deploy on Render
+
+The repository includes a `render.yaml` Blueprint for a free Python web
+service. Connect the GitHub repository in Render and create a Blueprint
+instance; Render installs `requirements.txt`, launches Streamlit on its
+assigned port, and checks `/_stcore/health`. On the hosted service, use the
+synthetic scene or upload media: a server-side webcam is not the visitor's
+local camera. The first YOLO request may take longer while the model initializes.
+
 ## Tesseract system installation
 
 Install the OCR engine separately from this Python environment:
