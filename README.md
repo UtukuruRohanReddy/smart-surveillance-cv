@@ -1,0 +1,140 @@
+# Smart Surveillance & Object Detection
+
+A modular Streamlit computer-vision demonstration for image, video, and camera
+frames. The classical algorithms run locally on CPU; YOLOv8n model weights are
+loaded only after choosing a YOLO or integrated pipeline.
+
+## Architecture
+
+```text
+app.py
+  ├── FrameProcessor       resize, denoise, CLAHE enhancement
+  ├── ImageSegmenter       Canny, Otsu/adaptive threshold, contours
+  ├── HOGFeatureExtractor  skimage HOG descriptor and visualization
+  ├── ShapeClassifier     scikit-learn SVM/KNN synthetic-shape demo
+  ├── FaceDetector        OpenCV Viola-Jones Haar cascade
+  ├── ObjectDetector      Ultralytics YOLOv8n inference
+  ├── MotionDetector      MOG2 foreground or Lucas-Kanade sparse flow
+  ├── ObjectTracker       persistent YOLO ByteTrack IDs and trajectories
+  └── OCRReader           pytesseract bridge with missing-engine detection
+```
+
+The dashboard offers synthetic moving shapes, one-frame webcam capture, image
+uploads, and sequential video processing (up to 300 frames per run). Use the
+sidebar to choose an individual module or integrated tracking/face/motion
+pipeline. The OCR button reads the current full output frame. Screenshots and
+processed clips are written beneath `outputs/`.
+
+## Viva cheat sheet: how the algorithms work
+
+### Image processing
+
+Resize computes one scale factor from the requested width/height limits, so
+both dimensions scale equally and the image aspect ratio is unchanged.
+Gaussian filtering averages local values with a Gaussian-weighted kernel;
+bilateral filtering also weights by color similarity, smoothing noise while
+preserving strong edges. CLAHE divides luminance into tiles, equalizes each
+tile's histogram, and clips histogram peaks to avoid amplifying noise. The
+dashboard applies brightness/contrast as `alpha * pixel + beta`.
+
+### Segmentation
+
+Canny smooths the image, estimates gradients, thins responses with
+non-maximum suppression, and uses two thresholds with hysteresis to connect
+weak edges to strong ones. Otsu searches intensity thresholds to minimize
+within-class variance globally. Adaptive thresholding calculates a local
+threshold, handling uneven lighting. Contours trace connected binary regions;
+area filtering rejects small components and filled contours yield masks.
+
+### HOG and the classifier demo
+
+Histogram of Oriented Gradients calculates local image derivatives, bins their
+directions within small cells, and normalizes adjacent-cell blocks using
+L2-Hys. This emphasizes object boundaries and is less sensitive to overall
+brightness. The optional shape demo trains an SVM (linear decision boundary
+in HOG feature space) or KNN (nearest descriptors) on jittered synthetic
+circles, squares, and triangles. It is an educational example, not a
+production object classifier.
+
+### Face detection: Viola-Jones
+
+Haar-like features represent contrast between neighboring rectangular image
+regions. Integral images make their sums inexpensive. AdaBoost selects useful
+features and a cascade rejects most non-face image windows quickly. The
+neighbor count is an indication of overlapping detection agreement, not a
+statistically calibrated confidence score.
+
+### Object detection: YOLOv8n
+
+YOLO predicts candidate object boxes and class scores in a single neural
+network pass. Non-maximum suppression removes redundant overlapping
+predictions. The nano model balances speed and accuracy; Ultralytics downloads
+`yolov8n.pt` automatically on first use and needs internet access unless the
+weights are already cached.
+
+### Motion detection
+
+MOG2 models each pixel's background as a mixture of Gaussians and labels
+foreground deviations. Morphological opening/closing removes isolated noise
+and fills small gaps before contour/area analysis. Lucas-Kanade optical flow
+tracks selected corners by assuming brightness constancy and approximately
+small motion inside a local window, then solves a least-squares system for
+displacement vectors.
+
+### Multi-object tracking: ByteTrack
+
+ByteTrack associates detections between frames using bounding-box overlap and
+motion, including lower-confidence detections to recover objects. Its IDs
+persist across sequential frames when the tracker state is retained. The app
+stores a bounded deque of center positions for each ID and draws its recent
+trajectory.
+
+### OCR
+
+`pytesseract` passes preprocessed image regions to the Tesseract executable;
+it is not itself an OCR engine. OCR works best with legible, well-lit text and
+appropriately cropped regions. When the executable cannot be found, the app
+shows a setup hint rather than stopping the pipeline.
+
+## Setup and launch
+
+From the project directory on Windows:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe test_pipeline.py
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+On Linux/macOS, substitute `.venv/bin/python` for
+`.\.venv\Scripts\python.exe`. Open the local Streamlit URL printed in the
+terminal. Choose **Synthetic Test Video** first to try the dashboard without a
+camera. The **Live Webcam** source captures a frame when the process button is
+pressed; grant the Python process access to the camera. Uploaded video
+processing is sequential and capped at 300 frames per run for responsiveness.
+
+## Tesseract system installation
+
+Install the OCR engine separately from this Python environment:
+
+- **Windows:** Install the Tesseract OCR package (for example the UB Mannheim
+  Windows build). The application checks `C:\Program Files\Tesseract-OCR\`
+  and `C:\Program Files (x86)\Tesseract-OCR\`, then searches `PATH`.
+- **Ubuntu/Debian:** `sudo apt install tesseract-ocr`
+- **macOS with Homebrew:** `brew install tesseract`
+
+Restart the dashboard after installation. If Tesseract is installed in a
+non-standard location, add its executable directory to `PATH`.
+
+## Verification and outputs
+
+`test_pipeline.py` runs deterministic smoke checks for image processing,
+segmentation, HOG/classification, Haar face detection, mocked YOLO/ByteTrack
+result handling, both motion algorithms, and graceful missing-Tesseract
+behavior. YOLO inference is intentionally not downloaded during smoke tests.
+
+Generated screenshots and MP4 clips are stored in `outputs/screenshots/` and
+`outputs/videos/`. YOLO model weights are managed by Ultralytics' cache rather
+than stored in the repository.

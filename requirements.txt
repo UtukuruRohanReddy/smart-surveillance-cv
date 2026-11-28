@@ -1,0 +1,8 @@
+opencv-python>=4.8,<5
+numpy
+matplotlib
+scikit-learn
+scikit-image
+ultralytics
+pytesseract
+streamlit
