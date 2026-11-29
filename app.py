@@ -221,8 +221,7 @@ with st.sidebar:
         "canny_high": st.slider("Canny high threshold", 1, 255, 160),
         "shape_demo": st.checkbox("Run synthetic HOG shape classifier", value=False),
     }
-    capture_action = st.button("Process frame / video", type="primary", use_container_width=True)
-    do_ocr = st.button("Run OCR on current frame", use_container_width=True)
+    do_ocr = st.button("Run OCR on current frame", width="stretch")
     st.divider()
     fps_value = st.session_state.fps_samples[-1] if st.session_state.fps_samples else 0.0
     st.metric("Latest processing FPS", "{:.1f}".format(fps_value))
@@ -251,7 +250,27 @@ if source in ("Upload Video", "Upload Image"):
     upload = st.file_uploader("Choose media", type=accepted)
     st.caption("Your browser opens a file picker when you choose media; no files are accessed without your selection.")
     if source == "Upload Video":
-        st.caption("Video processing is sequential and capped at 300 frames per run.")
+        st.caption("Selecting a file does not start processing. Click **Analyze uploaded video** below; processing is sequential and capped at 300 frames.")
+
+if source == "Upload Video":
+    process_label = "Analyze uploaded video"
+    process_disabled = upload is None
+elif source == "Upload Image":
+    process_label = "Analyze uploaded image"
+    process_disabled = upload is None
+elif source == "Browser Webcam":
+    process_label = "Analyze captured frame"
+    process_disabled = camera_capture is None
+else:
+    process_label = "Process synthetic frame"
+    process_disabled = False
+
+capture_action = st.button(
+    process_label,
+    type="primary",
+    width="stretch",
+    disabled=process_disabled,
+)
 
 left, right = st.columns([1.7, 1])
 with left:
@@ -262,6 +281,10 @@ with right:
     st.write("**Input:** {}".format(source))
     st.write("**Mode:** {}".format(mode))
     st.write("**Frames processed:** {}".format(len(st.session_state.rendered_frames)))
+    if st.session_state.object_counts:
+        st.write("**Detections across analyzed frames:**")
+        for label, amount in st.session_state.object_counts.items():
+            st.write("- {}: {}".format(label, amount))
     st.write("Motion analysis is stateful; video frames are processed in sequence.")
 
 if capture_action:
@@ -312,7 +335,7 @@ if capture_action:
 
 if hasattr(st.session_state, "last_output_frame"):
     preview.image(st.session_state.last_output_frame, channels="BGR",
-                  caption="Processed output — {}".format(mode), use_container_width=True)
+                  caption="Processed output — {}".format(mode), width="stretch")
     metadata = st.session_state.latest_metadata
     if metadata:
         clean_metadata = {key: value for key, value in metadata.items() if key != "motion_mask"}
@@ -322,7 +345,7 @@ if hasattr(st.session_state, "last_output_frame"):
 
     save_columns = st.columns(2)
     with save_columns[0]:
-        if st.button("Save Screenshot", use_container_width=True):
+        if st.button("Save Screenshot", width="stretch"):
             output_path = SCREENSHOTS / "surveillance_{}.jpg".format(
                 datetime.now().strftime("%Y%m%d_%H%M%S")
             )
@@ -331,7 +354,7 @@ if hasattr(st.session_state, "last_output_frame"):
             else:
                 st.success("Saved {}".format(output_path.relative_to(ROOT)))
     with save_columns[1]:
-        if st.button("Save Video Clip", use_container_width=True):
+        if st.button("Save Video Clip", width="stretch"):
             output_path = VIDEOS / "surveillance_{}.mp4".format(
                 datetime.now().strftime("%Y%m%d_%H%M%S")
             )
@@ -354,16 +377,23 @@ if hasattr(st.session_state, "last_output_frame"):
             st.info("OCR: " + (" | ".join(item["text"] for item in records if item["text"])
                                or "No text recognized."))
 else:
-    preview.info("Choose an input source and click **Process frame / video** to begin.")
+    if source == "Upload Video" and upload is not None:
+        preview.info("Video selected. Click **Analyze uploaded video** above to process frames and populate analytics.")
+    elif source == "Upload Image" and upload is not None:
+        preview.info("Image selected. Click **Analyze uploaded image** above to run the pipeline.")
+    elif source == "Browser Webcam" and camera_capture is not None:
+        preview.info("Photo captured. Click **Analyze captured frame** above to run the pipeline.")
+    else:
+        preview.info("Choose an input source, then use the visible analyze button above to start the pipeline.")
 
-with st.expander("Analytics charts", expanded=False):
+with st.expander("Analytics charts", expanded=True):
     if st.session_state.object_counts or st.session_state.fps_samples:
         figure, axes = plt.subplots(1, 2, figsize=(10, 3.5))
         if st.session_state.object_counts:
             labels = list(st.session_state.object_counts)
             values = list(st.session_state.object_counts.values())
             axes[0].bar(labels, values, color="#27c4a8")
-            axes[0].set_title("Object distribution")
+            axes[0].set_title("Detections across analyzed frames")
             axes[0].tick_params(axis="x", rotation=35)
         else:
             axes[0].set_axis_off()

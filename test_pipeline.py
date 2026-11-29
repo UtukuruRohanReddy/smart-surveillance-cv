@@ -1,9 +1,12 @@
 """Smoke tests that exercise all eight CV modules without camera/model downloads."""
 
 from collections import namedtuple
+from pathlib import Path
+import tempfile
 
 import cv2
 import numpy as np
+from streamlit.testing.v1 import AppTest
 
 from modules import (
     FaceDetector,
@@ -104,6 +107,42 @@ def main():
     reader = OCRReader(executable_path="nonexistent-tesseract-for-smoke-test")
     text_records, hint = reader.read(frame)
     check(text_records == [] and isinstance(hint, str), "OCR missing-binary handling failed")
+
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        video_path = Path(temporary_directory) / "short-test.avi"
+        writer = cv2.VideoWriter(
+            str(video_path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (160, 120)
+        )
+        if not writer.isOpened():
+            raise RuntimeError("Could not create the dashboard video-upload smoke-test clip")
+        for index in range(3):
+            writer.write(np.full((120, 160, 3), index * 40, dtype=np.uint8))
+        writer.release()
+
+        app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=60)
+        app.selectbox[0].select("Upload Video").run(timeout=60)
+        app.selectbox[1].select("Image Enhancement").run(timeout=60)
+        analyze_button = next(
+            button for button in app.button if button.label == "Analyze uploaded video"
+        )
+        check(analyze_button.disabled, "video analysis must wait until a file is selected")
+        app.get("file_uploader")[0].upload(
+            video_path.name, video_path.read_bytes(), "video/avi"
+        ).run(timeout=60)
+        analyze_button = next(
+            button for button in app.button if button.label == "Analyze uploaded video"
+        )
+        check(not analyze_button.disabled, "video analysis button did not enable after upload")
+        analyze_button.click().run(timeout=120)
+        check(not app.exception, "dashboard upload pipeline raised an exception")
+        check(
+            any("Processed 3 frame(s)" in item.value for item in app.success),
+            "dashboard did not report all uploaded video frames as processed",
+        )
+        check(
+            len(app.get("image")) >= 2,
+            "dashboard should display the processed frame and analytics chart",
+        )
     print("ALL MODULES PASSED")
 
 

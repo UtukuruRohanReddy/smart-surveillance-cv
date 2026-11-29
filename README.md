@@ -151,7 +151,10 @@ non-standard location, add its executable directory to `PATH`.
 `test_pipeline.py` runs deterministic smoke checks for image processing,
 segmentation, HOG/classification, Haar face detection, mocked YOLO/ByteTrack
 result handling, both motion algorithms, and graceful missing-Tesseract
-behavior. YOLO inference is intentionally not downloaded during smoke tests.
+behavior. It also uploads a generated three-frame clip through Streamlit's UI
+test harness, verifies the analyze button is enabled only after file selection,
+and checks that processing renders both output and the analytics chart. YOLO
+inference is intentionally not downloaded during smoke tests.
 
 Generated screenshots and MP4 clips are stored in `outputs/screenshots/` and
 `outputs/videos/`. YOLO model weights are managed by Ultralytics' cache rather
