@@ -115,34 +115,38 @@ def main():
         )
         if not writer.isOpened():
             raise RuntimeError("Could not create the dashboard video-upload smoke-test clip")
-        for index in range(3):
+        for index in range(7):
             writer.write(np.full((120, 160, 3), index * 40, dtype=np.uint8))
         writer.release()
 
         app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=60)
-        app.selectbox[0].select("Upload Video").run(timeout=60)
-        app.selectbox[1].select("Image Enhancement").run(timeout=60)
-        analyze_button = next(
-            button for button in app.button if button.label == "Analyze uploaded video"
-        )
-        check(analyze_button.disabled, "video analysis must wait until a file is selected")
+        next(widget for widget in app.selectbox if widget.label == "Input source").select(
+            "Upload Video"
+        ).run(timeout=60)
+        next(widget for widget in app.selectbox if widget.label == "Pipeline mode").select(
+            "Image Enhancement"
+        ).run(timeout=60)
         app.get("file_uploader")[0].upload(
             video_path.name, video_path.read_bytes(), "video/avi"
         ).run(timeout=60)
+        next(
+            widget for widget in app.selectbox if widget.label == "Video analysis sampling"
+        ).select("Every 3rd frame").run(timeout=60)
         analyze_button = next(
             button for button in app.button if button.label == "Analyze uploaded video"
         )
-        check(not analyze_button.disabled, "video analysis button did not enable after upload")
         analyze_button.click().run(timeout=120)
         check(not app.exception, "dashboard upload pipeline raised an exception")
         check(
-            any("Processed 3 frame(s)" in item.value for item in app.success),
-            "dashboard did not report all uploaded video frames as processed",
+            any("Analyzed 3 of 7 scanned video frames" in item.value for item in app.success),
+            "dashboard did not report sampled uploaded video frames",
         )
         check(
             len(app.get("image")) >= 2,
             "dashboard should display the processed frame and analytics chart",
         )
+        fps_metric = next(metric for metric in app.metric if metric.label == "Latest processing FPS")
+        check(float(fps_metric.value) > 0, "sidebar FPS metric did not refresh after video processing")
     print("ALL MODULES PASSED")
 
 

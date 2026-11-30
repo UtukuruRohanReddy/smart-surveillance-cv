@@ -14,10 +14,11 @@ class ObjectDetector:
     inference, keeping classical CV tests and dashboard startup lightweight.
     """
 
-    def __init__(self, model_path="yolov8n.pt", confidence=0.25, device=None):
+    def __init__(self, model_path="yolov8n.pt", confidence=0.25, device=None, image_size=512):
         self.model_path = model_path
         self.confidence = confidence
         self.device = device
+        self.image_size = image_size
         self.model = None
 
     def _ensure_model(self):
@@ -66,7 +67,11 @@ class ObjectDetector:
 
     def detect(self, frame):
         """Return ``(annotated_frame, detections, per_class_counts)``."""
-        options = {"conf": self.confidence, "verbose": False}
+        options = {
+            "conf": self.confidence,
+            "imgsz": self.image_size,
+            "verbose": False,
+        }
         if self.device is not None:
             options["device"] = self.device
         result = self._ensure_model()(frame, **options)[0]

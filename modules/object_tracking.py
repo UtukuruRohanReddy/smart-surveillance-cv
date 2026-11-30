@@ -25,7 +25,7 @@ class ObjectTracker:
         """Return ``(annotated_frame, detections, per_class_counts)``."""
         result = self.detector._ensure_model().track(
             frame, persist=True, tracker="bytetrack.yaml",
-            conf=self.detector.confidence, verbose=False
+            conf=self.detector.confidence, imgsz=self.detector.image_size, verbose=False
         )[0]
         output, detections, counts = self.detector.detect_result(result, frame)
         for item in detections:

@@ -67,7 +67,7 @@ def get_state(key, factory):
 
 def run_pipeline(frame, mode, settings):
     """Dispatch one frame through exactly one selected analysis pipeline."""
-    output = FrameProcessor.resize(frame, max_size=960)
+    output = FrameProcessor.resize(frame, max_size=640)
     counts = {}
     metadata = {}
     if mode == "Image Enhancement":
@@ -149,8 +149,10 @@ def read_uploaded_image(upload):
     return frame
 
 
-def process_video_upload(upload, mode, settings, progress):
-    """Process a bounded video upload sequentially, retaining output for export."""
+def process_video_upload(upload, mode, settings, progress, frame_stride=3):
+    """Sample a bounded upload, process selected frames, and report analysis counts."""
+    if frame_stride < 1:
+        raise ValueError("frame_stride must be at least 1")
     suffix = Path(upload.name).suffix or ".mp4"
     outputs = []
     counts = Counter()
@@ -165,21 +167,40 @@ def process_video_upload(upload, mode, settings, progress):
         source_fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         limit = min(frame_count if frame_count > 0 else 300, 300)
-        processed = 0
-        while processed < limit:
-            ok, frame = capture.read()
+        source_frames = 0
+        analyzed_frames = 0
+        while source_frames < limit:
+            should_analyze = source_frames % frame_stride == 0
+            if should_analyze:
+                ok, frame = capture.read()
+            else:
+                ok = capture.grab()
+                frame = None
             if not ok:
                 break
+            source_frames += 1
+            if not should_analyze:
+                continue
             rendered, frame_counts, metadata = run_pipeline(frame, mode, settings)
             outputs.append(rendered)
             counts.update(frame_counts)
-            processed += 1
-            if processed % 5 == 0 or processed == limit:
-                progress.progress(min(processed / max(limit, 1), 1.0),
-                                  text="Processing frame {} of {}".format(processed, limit))
+            analyzed_frames += 1
+            progress.progress(
+                min(source_frames / max(limit, 1), 1.0),
+                text="Analyzed {} frame(s); reading source frame {} of {}".format(
+                    analyzed_frames, source_frames, limit
+                ),
+            )
         if not outputs:
             raise RuntimeError("No readable frames were found in the uploaded video")
-        return outputs, dict(counts), metadata, source_fps
+        summary = {
+            "source_frames_read": source_frames,
+            "source_frames_available": frame_count,
+            "frames_analyzed": analyzed_frames,
+            "frame_stride": frame_stride,
+            "truncated": frame_count > limit,
+        }
+        return outputs, dict(counts), metadata, source_fps / frame_stride, summary
     finally:
         capture.release()
         temp_path.unlink(missing_ok=True)
@@ -210,6 +231,7 @@ with st.sidebar:
         ["Integrated Smart Surveillance", "Image Enhancement",
          "Canny / Otsu Segmentation", "HOG View", "Haar Face Detection",
          "YOLO Object Detection", "Background Subtraction", "Optical Flow"],
+        index=5,
     )
     settings = {
         "brightness": st.slider("Brightness", -80, 80, 15),
@@ -223,18 +245,11 @@ with st.sidebar:
     }
     do_ocr = st.button("Run OCR on current frame", width="stretch")
     st.divider()
-    fps_value = st.session_state.fps_samples[-1] if st.session_state.fps_samples else 0.0
-    st.metric("Latest processing FPS", "{:.1f}".format(fps_value))
-    st.metric("Tracked / detected objects", sum(st.session_state.object_counts.values()))
-    motion_detected = st.session_state.latest_metadata.get("detected", False)
-    st.metric("Motion status", "MOTION DETECTED" if motion_detected else "NORMAL")
-    if st.session_state.object_counts:
-        st.caption("Objects: " + ", ".join(
-            "{}: {}".format(name, amount)
-            for name, amount in st.session_state.object_counts.items()
-        ))
-    if st.session_state.ocr_log:
-        st.caption("Recent OCR: " + " | ".join(st.session_state.ocr_log[-4:]))
+    fps_metric = st.empty()
+    object_metric = st.empty()
+    motion_metric = st.empty()
+    object_summary = st.empty()
+    ocr_summary = st.empty()
 
 upload = None
 camera_capture = None
@@ -250,26 +265,41 @@ if source in ("Upload Video", "Upload Image"):
     upload = st.file_uploader("Choose media", type=accepted)
     st.caption("Your browser opens a file picker when you choose media; no files are accessed without your selection.")
     if source == "Upload Video":
-        st.caption("Selecting a file does not start processing. Click **Analyze uploaded video** below; processing is sequential and capped at 300 frames.")
+        st.caption("Select **Video analysis sampling** below to trade detail for speed. Up to 300 source frames are scanned per run.")
+
+video_frame_stride = 1
+if source == "Upload Video":
+    sampling_label = st.selectbox(
+        "Video analysis sampling",
+        ["Every frame (slowest)", "Every 2nd frame", "Every 3rd frame", "Every 5th frame (recommended)"],
+        index=3,
+        help="Object detection and tracking run on sampled frames. Skipped frames are still read for video order but not sent through the CV pipeline.",
+    )
+    video_frame_stride = {
+        "Every frame (slowest)": 1,
+        "Every 2nd frame": 2,
+        "Every 3rd frame": 3,
+        "Every 5th frame (recommended)": 5,
+    }[sampling_label]
 
 if source == "Upload Video":
     process_label = "Analyze uploaded video"
-    process_disabled = upload is None
+    process_key = "analyze-uploaded-video"
 elif source == "Upload Image":
     process_label = "Analyze uploaded image"
-    process_disabled = upload is None
+    process_key = "analyze-uploaded-image"
 elif source == "Browser Webcam":
     process_label = "Analyze captured frame"
-    process_disabled = camera_capture is None
+    process_key = "analyze-captured-frame"
 else:
     process_label = "Process synthetic frame"
-    process_disabled = False
+    process_key = "process-synthetic-frame"
 
 capture_action = st.button(
     process_label,
     type="primary",
     width="stretch",
-    disabled=process_disabled,
+    key=process_key,
 )
 
 left, right = st.columns([1.7, 1])
@@ -278,18 +308,12 @@ with left:
     status = st.empty()
 with right:
     st.subheader("Session analytics")
-    st.write("**Input:** {}".format(source))
-    st.write("**Mode:** {}".format(mode))
-    st.write("**Frames processed:** {}".format(len(st.session_state.rendered_frames)))
-    if st.session_state.object_counts:
-        st.write("**Detections across analyzed frames:**")
-        for label, amount in st.session_state.object_counts.items():
-            st.write("- {}: {}".format(label, amount))
-    st.write("Motion analysis is stateful; video frames are processed in sequence.")
+    analytics_summary = st.empty()
 
 if capture_action:
     started = time.perf_counter()
     try:
+        video_summary = None
         if source == "Synthetic Test Video":
             input_frame = synthetic_frame(st.session_state.frame_index)
             st.session_state.frame_index += 1
@@ -299,14 +323,17 @@ if capture_action:
         elif source == "Browser Webcam":
             if camera_capture is None:
                 raise ValueError(
-                    "Capture a webcam photo first. Your browser will ask you to allow camera access."
+                    "No captured photo is attached to this session. Capture a new photo, then analyze it."
                 )
             input_frame = read_uploaded_image(camera_capture)
             output_frame, counts, metadata = run_pipeline(input_frame, mode, settings)
             rendered_frames = [output_frame]
             source_fps = 1.0
         elif upload is None:
-            raise ValueError("Upload a media file before processing.")
+            raise ValueError(
+                "The selected media is no longer attached to this session. Reselect the file and analyze it again; "
+                "Render may clear uploads after a connection or session reset."
+            )
         elif source == "Upload Image":
             input_frame = read_uploaded_image(upload)
             output_frame, counts, metadata = run_pipeline(input_frame, mode, settings)
@@ -314,8 +341,8 @@ if capture_action:
             source_fps = 1.0
         else:
             progress_slot = st.empty()
-            rendered_frames, counts, metadata, source_fps = process_video_upload(
-                upload, mode, settings, progress_slot
+            rendered_frames, counts, metadata, source_fps, video_summary = process_video_upload(
+                upload, mode, settings, progress_slot, frame_stride=video_frame_stride
             )
             output_frame = rendered_frames[-1]
         elapsed = max(time.perf_counter() - started, 1e-6)
@@ -327,11 +354,44 @@ if capture_action:
         st.session_state.fps_samples = st.session_state.fps_samples[-100:]
         st.session_state.last_output_frame = output_frame
         st.session_state.video_fps = source_fps
-        status.success("Processed {} frame(s) in {:.2f}s ({:.1f} processing FPS).".format(
-            len(rendered_frames), elapsed, measured_fps
-        ))
+        st.session_state.video_analysis_summary = video_summary
+        if video_summary:
+            status.success(
+                "Analyzed {} of {} scanned video frames in {:.2f}s ({:.1f} analysis FPS).{}".format(
+                    video_summary["frames_analyzed"],
+                    video_summary["source_frames_read"],
+                    elapsed,
+                    measured_fps,
+                    " Only the first 300 source frames were scanned." if video_summary["truncated"] else "",
+                )
+            )
+        else:
+            st.session_state.video_analysis_summary = None
+            status.success("Processed {} frame(s) in {:.2f}s ({:.1f} processing FPS).".format(
+                len(rendered_frames), elapsed, measured_fps
+            ))
     except Exception as exc:
         status.error("Pipeline error: {}".format(exc))
+
+with analytics_summary.container():
+    st.write("**Input:** {}".format(source))
+    st.write("**Mode:** {}".format(mode))
+    st.write("**Frames processed:** {}".format(len(st.session_state.rendered_frames)))
+    if st.session_state.get("video_analysis_summary"):
+        summary = st.session_state.video_analysis_summary
+        st.write(
+            "**Video analysis:** {} of {} scanned frames (every {} frame{})".format(
+                summary["frames_analyzed"],
+                summary["source_frames_read"],
+                summary["frame_stride"],
+                "" if summary["frame_stride"] == 1 else "s",
+            )
+        )
+    if st.session_state.object_counts:
+        st.write("**Detections across analyzed frames:**")
+        for label, amount in st.session_state.object_counts.items():
+            st.write("- {}: {}".format(label, amount))
+    st.write("Motion analysis is stateful; video frames are processed in sequence.")
 
 if hasattr(st.session_state, "last_output_frame"):
     preview.image(st.session_state.last_output_frame, channels="BGR",
@@ -379,12 +439,32 @@ if hasattr(st.session_state, "last_output_frame"):
 else:
     if source == "Upload Video" and upload is not None:
         preview.info("Video selected. Click **Analyze uploaded video** above to process frames and populate analytics.")
+    elif source == "Upload Video":
+        preview.info("No video is attached to this session. Reselect a video, then click **Analyze uploaded video**. Uploads can be cleared if the Render session reconnects.")
     elif source == "Upload Image" and upload is not None:
         preview.info("Image selected. Click **Analyze uploaded image** above to run the pipeline.")
     elif source == "Browser Webcam" and camera_capture is not None:
         preview.info("Photo captured. Click **Analyze captured frame** above to run the pipeline.")
     else:
         preview.info("Choose an input source, then use the visible analyze button above to start the pipeline.")
+
+fps_value = st.session_state.fps_samples[-1] if st.session_state.fps_samples else 0.0
+fps_metric.metric("Latest processing FPS", "{:.1f}".format(fps_value))
+object_metric.metric(
+    "Tracked / detected objects",
+    sum(st.session_state.object_counts.values()),
+)
+motion_detected = st.session_state.latest_metadata.get("detected", False)
+motion_metric.metric(
+    "Motion status", "MOTION DETECTED" if motion_detected else "NORMAL"
+)
+if st.session_state.object_counts:
+    object_summary.caption("Objects: " + ", ".join(
+        "{}: {}".format(name, amount)
+        for name, amount in st.session_state.object_counts.items()
+    ))
+if st.session_state.ocr_log:
+    ocr_summary.caption("Recent OCR: " + " | ".join(st.session_state.ocr_log[-4:]))
 
 with st.expander("Analytics charts", expanded=True):
     if st.session_state.object_counts or st.session_state.fps_samples:

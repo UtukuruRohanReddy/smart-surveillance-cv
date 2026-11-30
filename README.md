@@ -20,10 +20,13 @@ app.py
 ```
 
 The dashboard offers synthetic moving shapes, one-frame webcam capture, image
-uploads, and sequential video processing (up to 300 frames per run). Use the
-sidebar to choose an individual module or integrated tracking/face/motion
-pipeline. The OCR button reads the current full output frame. Screenshots and
-processed clips are written beneath `outputs/`.
+uploads, and sequential video processing (up to 300 source frames per run). By
+default the dashboard uses YOLO object detection and analyzes every fifth video
+frame at a maximum 640-pixel image dimension and a 512-pixel YOLO inference
+size; choose every frame or every third frame for more detail. Integrated
+tracking, face, and motion processing remains available but is more
+computationally expensive. The OCR button reads the current full output frame.
+Screenshots and processed clips are written beneath `outputs/`.
 
 The webcam source uses Streamlit's browser camera widget: click **Take a
 webcam photo** and allow camera access in the browser prompt, then process the
@@ -122,7 +125,9 @@ camera. The **Browser Webcam** source asks for browser camera permission when
 you click **Take a webcam photo**, then sends that captured frame to the app
 server for processing. It cannot access a camera attached to the Render server
 and does not provide continuous streaming. Uploaded video processing is
-sequential and capped at 300 frames per run for responsiveness.
+sequential, samples frames according to the selected stride, and scans at most
+the first 300 source frames per run. If a Render reconnect clears a selected
+upload, select the file again before analysis.
 
 ## Deploy on Render
 
@@ -151,10 +156,10 @@ non-standard location, add its executable directory to `PATH`.
 `test_pipeline.py` runs deterministic smoke checks for image processing,
 segmentation, HOG/classification, Haar face detection, mocked YOLO/ByteTrack
 result handling, both motion algorithms, and graceful missing-Tesseract
-behavior. It also uploads a generated three-frame clip through Streamlit's UI
-test harness, verifies the analyze button is enabled only after file selection,
-and checks that processing renders both output and the analytics chart. YOLO
-inference is intentionally not downloaded during smoke tests.
+behavior. It also uploads a generated seven-frame clip through Streamlit's UI
+test harness, verifies frame sampling, and checks that processing renders both
+output and the analytics chart. YOLO inference is intentionally not downloaded
+during smoke tests.
 
 Generated screenshots and MP4 clips are stored in `outputs/screenshots/` and
 `outputs/videos/`. YOLO model weights are managed by Ultralytics' cache rather
