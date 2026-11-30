@@ -138,6 +138,25 @@ assigned port, and checks `/_stcore/health`. On the hosted service, use the
 synthetic scene or upload media: a server-side webcam is not the visitor's
 local camera. The first YOLO request may take longer while the model initializes.
 
+### Hosted demo and deployment status
+
+- **Live app:** https://smart-surveillance-cv.onrender.com
+- **Host:** Render free web service, configured in `render.yaml`
+- **Runtime:** Python 3.10.11; Streamlit listens on Render's assigned `$PORT`
+- **Health check:** `https://smart-surveillance-cv.onrender.com/_stcore/health`
+- **Source:** GitHub `main`, with Render auto-deploy enabled
+
+The deployment was verified live on November 30, 2026, from application
+commit `e5a820f`. The homepage and health check returned HTTP 200. A live
+synthetic-frame run displayed the processed preview and FPS analytics chart.
+The local uploaded-video regression test analyzed 24 of 120 scanned frames
+from the sample clip and verified the preview and chart. This test summary
+does not include or publish the sample video itself.
+
+Render's free instance may spin down after inactivity, so the first request
+can take 50 seconds or longer. A deployment can also take several minutes
+while Render starts the service and waits for its internal health check.
+
 ## Tesseract system installation
 
 Install the OCR engine separately from this Python environment:
