@@ -4,6 +4,15 @@ A modular Streamlit computer-vision demonstration for image, video, and camera
 frames. The classical algorithms run locally on CPU; YOLOv8n model weights are
 loaded only after choosing a YOLO or integrated pipeline.
 
+## Project team
+
+| Group member |
+|---|
+| U. Rohan Reddy |
+| K. Tharun |
+| M. Harish Reddy |
+| V. Bhupathi Sai |
+
 ## Architecture
 
 ```text
